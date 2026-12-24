@@ -63,6 +63,9 @@ def start(context):
                                      launch_arguments={'gz_args': f'-r {"" if gui else "-s --headless-rendering"} {world}'}.items()),
             Node(package='ros_gz_sim', executable='create',
                  arguments=['-world', 'warehouse', '-name', 'crx', '-topic', '/robot_description'], output='screen'),
+            Node(package='depalletize_control', executable='vacuum', parameters=[{
+                'use_sim_time': True, 'cartons': [c['name'] for c in scene['cartons']],
+            }], output='screen'),
             Node(package='ros_gz_bridge', executable='parameter_bridge', parameters=[{
                 'config_file': str(description / 'config/ros_gz_bridge.yaml'),
                 'override_frame_id': 'camera_optical_frame',

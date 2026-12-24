@@ -20,12 +20,25 @@
     <visual><origin xyz="0.06 0 0" rpy="0 1.57079632679 0"/>
       <geometry><cylinder radius="0.045" length="0.12"/></geometry>
       <material name="rubber"><color rgba="0.1 0.1 0.1 1"/></material></visual>
-    <collision><origin xyz="0.06 0 0" rpy="0 1.57079632679 0"/>
-      <geometry><cylinder radius="0.045" length="0.12"/></geometry></collision>
+    <collision name="housing"><origin xyz="0.058 0 0" rpy="0 1.57079632679 0"/>
+      <geometry><cylinder radius="0.045" length="0.116"/></geometry></collision>
+    <collision name="cup"><origin xyz="0.118 0 0" rpy="0 1.57079632679 0"/>
+      <geometry><cylinder radius="0.045" length="0.004"/></geometry></collision>
     <inertial><origin xyz="0.06 0 0"/><mass value="0.5"/>
       <inertia ixx="0.00050625" iyy="0.000853125" izz="0.000853125" ixy="0" ixz="0" iyz="0"/></inertial>
   </link>
   <joint name="mount_to_gripper" type="fixed"><parent link="tool_mount"/><child link="vacuum_gripper"/></joint>
+  <xacro:if value="${'$(arg simulation)' == 'gazebo'}">
+    <gazebo reference="mount_to_gripper"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+    <gazebo reference="vacuum_gripper">
+      <sensor name="suction_contact" type="contact">
+        <always_on>true</always_on><update_rate>100</update_rate>
+
+        <!-- Gazebo Harmonic renames the second collision during URDF conversion. -->
+        <contact><collision>vacuum_gripper_fixed_joint_lump__cup_collision_1</collision></contact>
+      </sensor>
+    </gazebo>
+  </xacro:if>
   <link name="tcp"/>
   <joint name="gripper_to_tcp" type="fixed">
     <origin xyz="0.12 0 0" rpy="0 0 0"/><parent link="vacuum_gripper"/><child link="tcp"/>

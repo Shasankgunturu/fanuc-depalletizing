@@ -1,8 +1,8 @@
 # FANUC carton depalletizing
 
 Native ROS 2 Jazzy + Gazebo Harmonic workspace for a FANUC CRX-10iA/L.
-This is the compact environment and camera baseline. Autonomous motion and
-functional suction are not implemented in this restored version.
+The workcell supports camera inspection and simulated contact-triggered suction.
+Autonomous motion and MoveIt payload updates are not implemented.
 
 ## Structure
 
@@ -17,7 +17,8 @@ src/
 │   │       ├── scene.py
 │   │       ├── camera.py
 │   │       ├── perception.py
-│   │       └── roboflow.py
+│       ├── roboflow.py
+│       └── vacuum.py
 │   ├── config/
 │   ├── resource/
 │   ├── package.xml
@@ -40,7 +41,7 @@ and the empty `__init__.py` files.
 ## Robot and scene
 
 `depalletize_description/urdf/workcell.urdf.xacro` assembles the official FANUC
-arm, pedestal, vacuum-tool placeholder, TCP frame and ros2_control interfaces.
+arm, pedestal, vacuum tool with a contact sensor, TCP frame and ros2_control interfaces.
 The [official FANUC description](https://github.com/FANUC-CORPORATION/fanuc_description)
 supplies the arm's meshes, joints, limits and inertias. Keep that dependency
 and its original license notices.
@@ -53,7 +54,7 @@ not a sensor built into the FANUC model. Its depth is simulated, not ML-estimate
 
 MoveIt configuration remains in `config/moveit/` for the existing RViz setup.
 Standard ROS controllers remain configured. There are no application motion
-clients, pick-and-place sequences, vacuum commands or demo/test executables.
+clients, pick-and-place sequences or demo/test executables.
 
 ## Build and run
 
@@ -81,6 +82,30 @@ RViz includes RGB and depth image panels. Use `arrangement:=b` for the second
 scene, `gui:=false` to hide Gazebo, or `rviz:=false` to hide RViz. The default
 `simulation:=mock` has no camera stream. Stop a launch fully before starting
 another in the same ROS domain. Use the same domain in all cooperating terminals.
+
+## Vacuum (Gazebo only)
+
+With the workcell running, source `install/setup.bash` and use the same ROS domain.
+Move the cup onto a carton first (for example via RViz). Hold the arm still until
+`/suction/set` responds. A failed grasp is not a command to keep trying automatically.
+
+```bash
+ros2 service call /suction/set std_srvs/srv/SetBool '{data: true}'
+# After supporting the carton at its destination:
+ros2 service call /suction/set std_srvs/srv/SetBool '{data: false}'
+```
+
+`libs/vacuum.py` accepts recent `/suction/contact` feedback from exactly one
+configured carton. It loads Gazebo Harmonic's `DetachableJoint` on first grip,
+reuses it on later grips and checks the simulated joint before reporting success.
+If confirmation fails, stop and request release; restart the simulation if release
+cannot be confirmed. Restart the whole workcell rather than the vacuum node alone.
+The joint models an ideal grip, not seal quality, slip or a real 5 kg load rating.
+MoveIt does not yet account for a carried box; this service alone is not a safe transfer planner.
+
+Adapted from [Sourav Das's vacuum sorting cell](https://github.com/Das2905/vacuum-sorting-cell)
+(`task/suction_node.py` and `task/gzcli.py`, MIT notice in `libs/vacuum.py`).
+Uses the Jazzy Gazebo vendor Python bindings, not a custom C++ plugin.
 
 ## Camera inspection
 
