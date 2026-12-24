@@ -1,0 +1,7 @@
+joint_limits:
+  J1: {has_acceleration_limits: true, max_acceleration: 1.0}
+  J2: {has_acceleration_limits: true, max_acceleration: 1.0}
+  J3: {has_acceleration_limits: true, max_acceleration: 1.0}
+  J4: {has_acceleration_limits: true, max_acceleration: 1.0}
+  J5: {has_acceleration_limits: true, max_acceleration: 1.0}
+  J6: {has_acceleration_limits: true, max_acceleration: 1.0}

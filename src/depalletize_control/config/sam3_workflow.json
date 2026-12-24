@@ -1,0 +1,18 @@
+{
+  "version": "1.0",
+  "inputs": [{"type": "InferenceImage", "name": "image"}],
+  "steps": [{
+    "type": "roboflow_core/sam3@v3",
+    "name": "cartons",
+    "images": "$inputs.image",
+    "model_id": "sam3/sam3_final",
+    "class_names": ["cardboard carton box"],
+    "confidence": 0.4,
+    "output_format": "polygons"
+  }],
+  "outputs": [{
+    "type": "JsonField",
+    "name": "predictions",
+    "selector": "$steps.cartons.predictions"
+  }]
+}

@@ -1,0 +1,29 @@
+carton:
+  dimensions: [0.2, 0.3, 0.4]
+  mass: 5.0
+camera:
+  position: [0.85, 0.0, 2.6]
+  width: 640
+  height: 480
+  horizontal_fov: 1.22
+fixtures:
+  - {name: floor, position: [0.0, 0.0, -0.05], size: [5.0, 5.0, 0.1]}
+  - {name: wall_back, position: [-2.5, 0.0, 1.25], size: [0.1, 5.0, 2.5]}
+  - {name: wall_front, position: [2.5, 0.0, 1.25], size: [0.1, 5.0, 2.5]}
+  - {name: wall_left, position: [0.0, 2.5, 1.25], size: [5.0, 0.1, 2.5]}
+  - {name: wall_right, position: [0.0, -2.5, 1.25], size: [5.0, 0.1, 2.5]}
+  - {name: source_pallet, position: [0.85, 0.48, 0.07], size: [0.7, 0.9, 0.14]}
+  - {name: destination_pallet, position: [0.85, -0.48, 0.07], size: [0.7, 0.9, 0.14]}
+arrangements:
+  a:
+    - {name: carton_1, position: [0.68, 0.30, 0.34], yaw: 0.0}
+    - {name: carton_2, position: [0.96, 0.30, 0.34], yaw: 0.0}
+    - {name: carton_3, position: [0.68, 0.65, 0.34], yaw: 0.0}
+    - {name: carton_4, position: [0.96, 0.65, 0.34], yaw: 0.0}
+    - {name: carton_5, position: [0.68, 0.30, 0.74], yaw: 0.0}
+  b:
+    - {name: carton_1, position: [0.65, 0.30, 0.34], yaw: 1.57079632679}
+    - {name: carton_2, position: [0.99, 0.30, 0.34], yaw: 1.57079632679}
+    - {name: carton_3, position: [0.82, 0.65, 0.34], yaw: 1.57079632679}
+    - {name: carton_4, position: [0.65, 0.30, 0.74], yaw: 1.57079632679}
+    - {name: carton_5, position: [0.99, 0.30, 0.74], yaw: 1.57079632679}

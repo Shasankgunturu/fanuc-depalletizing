@@ -1,0 +1,59 @@
+<?xml version="1.0"?>
+<robot name="depalletize" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="simulation" default="mock"/>
+  <xacro:arg name="controllers_file" default=""/>
+  <xacro:include filename="$(find fanuc_crx_description)/urdf/crx10ia_l_urdf_macro.xacro"/>
+  <link name="world"/>
+  <link name="pedestal">
+    <visual><origin xyz="0 0 0.3"/><geometry><box size="0.35 0.35 0.6"/></geometry>
+      <material name="steel"><color rgba="0.25 0.28 0.3 1"/></material></visual>
+    <collision><origin xyz="0 0 0.3"/><geometry><box size="0.35 0.35 0.6"/></geometry></collision>
+    <inertial><origin xyz="0 0 0.3"/><mass value="100"/>
+      <inertia ixx="4.0208" iyy="4.0208" izz="2.0417" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="world_to_pedestal" type="fixed"><parent link="world"/><child link="pedestal"/></joint>
+  <link name="tool_mount"/>
+  <xacro:crx10ia_l parent="pedestal" child="tool_mount">
+    <origin xyz="0 0 0.6" rpy="0 0 0"/>
+  </xacro:crx10ia_l>
+  <link name="vacuum_gripper">
+    <visual><origin xyz="0.06 0 0" rpy="0 1.57079632679 0"/>
+      <geometry><cylinder radius="0.045" length="0.12"/></geometry>
+      <material name="rubber"><color rgba="0.1 0.1 0.1 1"/></material></visual>
+    <collision><origin xyz="0.06 0 0" rpy="0 1.57079632679 0"/>
+      <geometry><cylinder radius="0.045" length="0.12"/></geometry></collision>
+    <inertial><origin xyz="0.06 0 0"/><mass value="0.5"/>
+      <inertia ixx="0.00050625" iyy="0.000853125" izz="0.000853125" ixy="0" ixz="0" iyz="0"/></inertial>
+  </link>
+  <joint name="mount_to_gripper" type="fixed"><parent link="tool_mount"/><child link="vacuum_gripper"/></joint>
+  <link name="tcp"/>
+  <joint name="gripper_to_tcp" type="fixed">
+    <origin xyz="0.12 0 0" rpy="0 0 0"/><parent link="vacuum_gripper"/><child link="tcp"/>
+  </joint>
+  <xacro:macro name="controlled_joint" params="name initial">
+    <joint name="${name}">
+      <command_interface name="position"/>
+      <state_interface name="position"><param name="initial_value">${initial}</param></state_interface>
+      <state_interface name="velocity"/>
+    </joint>
+  </xacro:macro>
+  <ros2_control name="CRX" type="system">
+    <hardware>
+      <xacro:if value="${'$(arg simulation)' == 'mock'}"><plugin>mock_components/GenericSystem</plugin></xacro:if>
+      <xacro:if value="${'$(arg simulation)' == 'gazebo'}"><plugin>gz_ros2_control/GazeboSimSystem</plugin></xacro:if>
+    </hardware>
+    <xacro:controlled_joint name="J1" initial="0.0"/>
+    <xacro:controlled_joint name="J2" initial="-0.6"/>
+    <xacro:controlled_joint name="J3" initial="-0.9"/>
+    <xacro:controlled_joint name="J4" initial="0.0"/>
+    <xacro:controlled_joint name="J5" initial="-0.3"/>
+    <xacro:controlled_joint name="J6" initial="0.0"/>
+  </ros2_control>
+  <xacro:if value="${'$(arg simulation)' == 'gazebo'}">
+    <gazebo>
+      <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+        <parameters>$(arg controllers_file)</parameters>
+      </plugin>
+    </gazebo>
+  </xacro:if>
+</robot>

@@ -1,0 +1,46 @@
+Panels:
+  - Class: rviz_common/Displays
+Visualization Manager:
+  Enabled: true
+  Global Options:
+    Fixed Frame: world
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Enabled: true
+      Name: Grid
+    - Class: moveit_rviz_plugin/MotionPlanning
+      Enabled: true
+      Name: MotionPlanning
+      Robot Description: robot_description
+      Planning Scene Topic: /monitored_planning_scene
+      Planning Request:
+        Planning Group: manipulator
+      Scene Robot:
+        Robot Alpha: 0.8
+    - Class: rviz_default_plugins/Image
+      Enabled: true
+      Name: RGB Camera
+      Topic:
+        Value: /camera/image
+        Depth: 5
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+    - Class: rviz_default_plugins/Image
+      Enabled: true
+      Name: Depth Camera
+      Normalize Range: true
+      Median window: 5
+      Topic:
+        Value: /camera/depth_image
+        Depth: 5
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 3.5
+      Focal Point: {X: 0.4, Y: 0.0, Z: 0.7}
+      Pitch: 0.5
+      Yaw: 0.8

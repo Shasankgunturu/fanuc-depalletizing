@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<robot name="depalletize">
+  <group name="manipulator"><chain base_link="base_link" tip_link="tcp"/></group>
+  <group_state name="home" group="manipulator">
+    <joint name="J1" value="0"/><joint name="J2" value="-0.6"/>
+    <joint name="J3" value="-0.9"/><joint name="J4" value="0"/>
+    <joint name="J5" value="-0.3"/><joint name="J6" value="0"/>
+  </group_state>
+  <disable_collisions link1="pedestal" link2="base_link" reason="Adjacent"/>
+  <disable_collisions link1="pedestal" link2="J1_link" reason="Adjacent"/>
+  <disable_collisions link1="base_link" link2="J1_link" reason="Adjacent"/>
+  <disable_collisions link1="J1_link" link2="J2_link" reason="Adjacent"/>
+  <disable_collisions link1="J2_link" link2="J3_link" reason="Adjacent"/>
+  <disable_collisions link1="J3_link" link2="J4_link" reason="Adjacent"/>
+  <disable_collisions link1="J4_link" link2="J5_link" reason="Adjacent"/>
+  <disable_collisions link1="J5_link" link2="J6_link" reason="Adjacent"/>
+  <disable_collisions link1="J6_link" link2="vacuum_gripper" reason="Adjacent"/>
+</robot>

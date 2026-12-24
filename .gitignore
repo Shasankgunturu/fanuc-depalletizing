@@ -1,0 +1,10 @@
+build/
+install/
+log/
+src/fanuc_description/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+.venv/
+*.egg-info/
