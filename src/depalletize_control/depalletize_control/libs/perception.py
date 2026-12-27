@@ -1,4 +1,4 @@
-"""Estimate upright carton poses from instance masks and calibrated RGB-D."""
+"""Fit known-size cartons resting on a horizontal face, in world metres."""
 
 from math import atan2, pi
 
@@ -21,6 +21,7 @@ class Carton:
             'yaw': self.yaw,
             'dimensions': self.dimensions,
             'top': self.top,
+            'top_center': (*self.center[:2], self.top),
         }
 
 
@@ -40,25 +41,51 @@ def depth_points(depth, camera_matrix, world_from_camera):
     return points @ transform[:3, :3].T + transform[:3, 3]
 
 
-def estimate_carton(name, mask, points, dimensions, tolerance=0.035):
-    mask = np.asarray(mask, dtype=bool)
+def top_surface(mask, points):
+    """Horizontal RANSAC: a single world Z defines each plane hypothesis."""
     if mask.shape != points.shape[:2]:
         raise ValueError('Mask and depth must have the same image dimensions.')
-    valid = points[mask & np.isfinite(points).all(axis=2)]
-    if len(valid) < 30:
+    z = points[:, :, 2]
+    valid = mask.astype(bool) & np.isfinite(points).all(axis=2)
+    heights = z[valid]
+    if len(heights) < 30:
         raise ValueError('Insufficient valid depth inside the instance mask.')
-    top = float(np.percentile(valid[:, 2], 95))
-    surface = valid[np.abs(valid[:, 2] - top) < 0.015]
+    samples = np.random.default_rng(42).choice(heights, 64)
+    level = max(samples, key=lambda h: np.count_nonzero(np.abs(heights - h) < 0.005))
+    inliers = valid & (np.abs(z - level) < 0.005)
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(inliers.astype(np.uint8))
+    largest = 1 + np.argmax(stats[1:, cv2.CC_STAT_AREA])
+    if stats[largest, cv2.CC_STAT_AREA] < 30:
+        raise ValueError('No usable horizontal surface.')
+    return labels == largest
+
+
+def estimate_carton(name, mask, points, dimensions, tolerance=0.035, *, upright=False):
+    """Fit a connected top-surface mask. Dimensions follow short edge, long edge, height."""
+    surface = points[mask]
     if len(surface) < 30:
-        raise ValueError('No usable horizontal top surface.')
+        raise ValueError('Insufficient surface points.')
+    top = float(np.median(surface[:, 2]))
     rectangle = cv2.minAreaRect(surface[:, :2].astype(np.float32))
     corners = cv2.boxPoints(rectangle)
     edges = np.roll(corners, -1, axis=0) - corners
     lengths = np.linalg.norm(edges, axis=1)
     observed = sorted(rectangle[1])
-    expected = sorted(dimensions[:2])
-    if any(abs(a-b) > tolerance for a, b in zip(observed, expected)):
-        raise ValueError(f'Visible top size {observed} does not match carton footprint {expected}.')
+    a, b, c = sorted(dimensions)
+    faces = [(a, b, c), (a, c, b), (b, c, a)]
+    if upright:
+        # Two touching upright cartons can mimic one 300 x 400 mm face in depth.
+        faces = [(*sorted(dimensions[:2]), dimensions[2])]
+    dimensions = min(faces, key=lambda face: np.linalg.norm(np.subtract(observed, face[:2])))
+    if np.linalg.norm(np.subtract(observed, dimensions[:2])) > tolerance:
+        raise ValueError(f'Visible top size {observed} does not match a carton face.')
+    # Both rectangles measure distances between pixel centres. Their area ratio
+    # gives square metres per pixel for the fixed overhead camera.
+    pixels = cv2.findNonZero(mask.astype(np.uint8))
+    pixel_area = np.prod(cv2.minAreaRect(pixels)[1])
+    coverage = len(surface) * np.prod(observed) / (pixel_area * np.prod(dimensions[:2]))
+    if coverage < 0.78:
+        raise ValueError('Too little of the expected top face is visible.')
     short_edge = edges[int(np.argmin(lengths))]
     yaw = atan2(float(short_edge[1]), float(short_edge[0])) % pi
     x, y = rectangle[0]

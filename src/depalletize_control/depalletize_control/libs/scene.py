@@ -73,8 +73,11 @@ def write_world(scene, path):
     for fixture in scene['fixtures']:
         color = '0.32 0.22 0.12 1' if 'pallet' in fixture['name'] else '0.6 0.65 0.65 1'
         _box(world, fixture['name'], fixture['position'], fixture['size'], color)
-    for carton in scene['cartons']:
-        model = ET.parse(assets / 'models/carton/model.sdf').getroot().find('model')
+    carton_dir = assets / 'models/carton'
+    for index, carton in enumerate(scene['cartons']):
+        model = ET.parse(carton_dir / 'model.sdf').getroot().find('model')
+        # The assembled world lives in a temporary directory, not beside the textures.
+        model.find('.//albedo_map').text = str(carton_dir / f'edge{index}.png')
         model.set('name', carton['name'])
         model.find('pose').text = ' '.join(map(str, [*carton['position'], 0, 0, carton['yaw']]))
         x, y, z = scene['carton']['dimensions']

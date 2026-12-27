@@ -19,11 +19,12 @@ def main(args=None):
     default = str(Path(get_package_share_directory('depalletize_description')) / 'config/scene.yaml')
     path = node.declare_parameter('scene_file', default).value
     backend = node.declare_parameter('backend', 'depth').value
+    confidence = node.declare_parameter('confidence', 0.70).value
     output = node.declare_parameter('output', '').value
     try:
         scene = read_scene(path)
         image, depths, intrinsics, transform = node.capture()
-        annotated, result = inspect(image, depths, intrinsics, transform, scene, backend)
+        annotated, result = inspect(image, depths, intrinsics, transform, scene, backend, confidence)
         node.get_logger().info(f'{len(result["cartons"])} carton poses; decision={result["decision"]}')
         if output:
             folder = Path(output)

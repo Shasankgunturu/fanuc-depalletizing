@@ -17,8 +17,10 @@ src/
 │   │       ├── scene.py
 │   │       ├── camera.py
 │   │       ├── perception.py
-│       ├── roboflow.py
-│       └── vacuum.py
+│   │       ├── inference.py
+│   │       ├── roboflow.py
+│   │       └── vacuum.py
+│   ├── sam3_server.py         optional inference service (not a ROS node)
 │   ├── config/
 │   ├── resource/
 │   ├── package.xml
@@ -30,8 +32,8 @@ src/
 There are three project packages and one upstream FANUC package. `main.py`
 contains two entry points: camera inspection and scene loading. `libs/scene.py`
 reads YAML and assembles the world, `camera.py` receives RGB-D, `perception.py`
-contains the simple upright-carton baseline, and `roboflow.py` is an untested
-hosted-inference adapter. The structure follows `main.py` + `libs/`, as in the
+fits carton faces, and `inference.py` calls SAM 3 and optionally Qwen.
+`roboflow.py` is an untested alternative. The structure follows `main.py` + `libs/`, as in the
 user's `ur5e_pose_commander` project.
 
 `resource/depalletize_control` is the required empty ROS package-index marker.
@@ -123,7 +125,47 @@ The launch runs `load_scene` to populate MoveIt's collision scene. Configured
 carton poses are bootstrap data, not perception; `include_cartons:=false`
 disables those carton collision objects.
 
-The depth backend uses connected horizontal regions and known carton dimensions.
-Its 95th-percentile Z / 15 mm height filter is not RANSAC plane fitting or a
-general 6D pose model. The hosted Roboflow adapter and SAM 3 workflow template
-remain scaffolding; no cloud models or credentials have been configured or tested.
+The default `depth` backend runs offline on separated upright cartons. Gazebo
+uses tape-free cardboard textures in `models/carton/`; these change only the visuals.
+
+### Optional SAM 3 inspection
+
+Use a **separate** Python environment on the inference machine (not the ROS
+interpreter). Obtain [SAM 3 access](https://huggingface.co/facebook/sam3) and
+install PyTorch and torchvision for your CPU or GPU. From the workspace root:
+
+```bash
+python -m pip install 'transformers==5.3.0' fastapi uvicorn pillow
+hf auth login
+python -m uvicorn sam3_server:app --app-dir src/depalletize_control --port 8000
+```
+
+The first run downloads the pinned weights (~3.44 GB). The server listens on
+loopback by default; it has no built-in authentication. For remote deployments
+put it behind authenticated HTTPS, supply `HF_TOKEN` only on the inference host
+instead of interactive login, and allow startup time before inspection.
+
+In the sourced ROS terminal with Gazebo running:
+
+```bash
+export SAM3_URL=http://127.0.0.1:8000
+ros2 run depalletize_control inspect_camera --ros-args -p use_sim_time:=true \
+  -p backend:=sam3 -p confidence:=0.70 -p output:=/tmp/cartons
+```
+
+For HTTPS set `SAM3_URL` to the base URL and `SAM3_TOKEN` to the endpoint
+bearer token (not your Hugging Face token). `sam3` uses the first candidate in
+the highest 25 mm band. To ask Qwen to select within that band instead, set
+`QWEN_URL` to a separate OpenAI-compatible server base URL serving
+`Qwen/Qwen3-VL-8B-Instruct-FP8`, set `QWEN_TOKEN` for HTTPS, and use
+`-p backend:=sam3_qwen`. See `.env.example`; values must be exported, not
+committed. No deployment starts automatically. Remote calls send only the
+source RGB crop to SAM 3, and the annotated crop and eligible heights to Qwen.
+Adjust `camera.source_crop` in `scene.yaml` when changing camera placement or
+resolution. Pass the same `scene_file` to inspection and launch for custom scenes.
+
+`detections.json` reports world coordinates in metres, `top_center`, dimensions
+(short horizontal edge, long edge, height), and short-edge yaw modulo π in radians.
+SAM 3 supports any horizontal carton face, not arbitrary tilt. A decision is an
+inspection suggestion, not a collision or suction-clearance check. No candidates
+means no decision, not proof that the pallet is empty.

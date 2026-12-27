@@ -15,7 +15,8 @@ from scipy.spatial.transform import Rotation
 from sensor_msgs.msg import CameraInfo, Image
 from tf2_ros import Buffer, TransformListener
 
-from .perception import depth_masks, depth_points, estimate_carton, highest_cartons
+from . import inference
+from .perception import depth_masks, depth_points, estimate_carton, highest_cartons, top_surface
 
 
 class Camera(Node):
@@ -62,39 +63,70 @@ class Camera(Node):
         raise TimeoutError('No synchronized RGB-D, camera intrinsics, or camera transform received.')
 
 
-def inspect(image, depths, intrinsics, transform, scene, backend='depth'):
+def inspect(image, depths, intrinsics, transform, scene, backend='depth', confidence=0.70):
+    if image.shape[:2] != depths.shape:
+        raise ValueError('RGB and depth must be registered at the same resolution.')
     points = depth_points(depths, intrinsics, transform)
     source = next(f for f in scene['fixtures'] if f['name'] == 'source_pallet')
+    annotated = image.copy()
     remote = None
-    if backend == 'roboflow':
+    sam = backend in ('sam3', 'sam3_qwen')
+    if sam:
+        height, width = depths.shape
+        x, y, w, h = scene['camera'].get('source_crop', [0, 0, width, height])
+        if min(x, y) < 0 or min(w, h) <= 0 or x+w > width or y+h > height:
+            raise ValueError('camera.source_crop must lie inside the RGB-D image.')
+        crop = np.s_[y:y+h, x:x+w]
+        # Backproject before cropping so the calibrated principal point stays valid.
+        points = points[crop]
+        masks = inference.segment(image[crop], confidence)
+    elif backend == 'roboflow':
         from .roboflow import RoboflowModels
         remote = RoboflowModels()
         masks = remote.segment(image)
     elif backend == 'depth':
         masks = depth_masks(points, source)
     else:
-        raise ValueError('backend must be depth or roboflow')
+        raise ValueError('backend must be depth, sam3, sam3_qwen or roboflow')
     cartons, rejected = [], []
-    annotated = image.copy()
+    view = annotated[crop] if sam else annotated
+    pallet_top = source['position'][2] + source['size'][2] / 2
     for index, mask in enumerate(masks, 1):
-        name = f'detected_{index}'
+        name = str(index) if sam else f'detected_{index}'
         try:
-            carton = estimate_carton(name, mask, points, scene['carton']['dimensions'])
+            surface = top_surface(mask & (points[:, :, 2] > pallet_top + 0.08), points)
+            carton = estimate_carton(name, surface, points, scene['carton']['dimensions'],
+                                     upright=not sam)
             x, y, _ = carton.center
             if abs(x-source['position'][0]) > source['size'][0]/2 or abs(y-source['position'][1]) > source['size'][1]/2:
                 continue
+            if any(np.linalg.norm(np.subtract(c.center, carton.center)) < 0.12 for c in cartons):
+                raise ValueError('Duplicate carton candidate.')
+            rows, cols = np.where(surface)
+            distances = np.linalg.norm(points[surface, :2] - [x, y], axis=1)
+            nearest = np.argmin(distances)
+            if distances[nearest] > 0.01:
+                raise ValueError('Top centre is not visible.')
             cartons.append(carton)
-            pixel_y, pixel_x = np.where(mask)
-            anchor = (int(np.median(pixel_x)), int(np.median(pixel_y)))
-            contours, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-            cv2.drawContours(annotated, contours, -1, (0, 220, 0), 2)
-            cv2.putText(annotated, name, anchor, cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 255), 1)
+            anchor = (int(cols[nearest]), int(rows[nearest]))
+            contours, _ = cv2.findContours(surface.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            cv2.drawContours(view, contours, -1, (0, 220, 0), 1)
+            if sam:
+                cv2.circle(view, anchor, 10, (0, 0, 190), -1)
+                cv2.putText(view, name, (anchor[0]-5, anchor[1]+5), cv2.FONT_HERSHEY_SIMPLEX,
+                            0.45, (255, 255, 255), 1, cv2.LINE_AA)
+            else:
+                cv2.putText(view, name, anchor, cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 255), 1)
         except ValueError as error:
             rejected.append({'id': name, 'reason': str(error)})
     candidates = highest_cartons(cartons)
     decision = None
     if candidates:
-        decision = remote.select(annotated, candidates) if remote else {
-            'selected_id': candidates[0].name, 'reason': 'Depth-only baseline: highest valid top surface.'}
+        if backend == 'sam3_qwen':
+            decision = inference.select(view, candidates)
+        elif remote:
+            decision = remote.select(annotated, candidates)
+        else:
+            decision = {'selected_id': candidates[0].name, 'reason': 'Highest valid top surface.'}
     return annotated, {'backend': backend, 'cartons': [c.to_dict() for c in cartons],
                        'decision': decision, 'rejected': rejected}

@@ -22,8 +22,14 @@
           </box>
         </geometry>
         <material>
-          <ambient>0.72 0.48 0.23 1</ambient>
-          <diffuse>0.72 0.48 0.23 1</diffuse>
+          <diffuse>1 1 1 1</diffuse>
+          <pbr>
+            <metal>
+              <albedo_map>edge0.png</albedo_map>
+              <metalness>0</metalness>
+              <roughness>0.88</roughness>
+            </metal>
+          </pbr>
         </material>
       </visual>
       <collision name="collision">

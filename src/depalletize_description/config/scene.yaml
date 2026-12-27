@@ -6,6 +6,7 @@ camera:
   width: 640
   height: 480
   horizontal_fov: 1.22
+  source_crop: [80, 115, 250, 250]  # left, top, width, height in pixels
 fixtures:
   - {name: floor, position: [0.0, 0.0, -0.05], size: [5.0, 5.0, 0.1]}
   - {name: wall_back, position: [-2.5, 0.0, 1.25], size: [0.1, 5.0, 2.5]}
