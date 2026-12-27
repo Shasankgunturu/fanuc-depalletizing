@@ -13,6 +13,7 @@ class Carton:
         self.yaw = yaw
         self.dimensions = dimensions
         self.top = top
+        self.clearance = 0.0
 
     def to_dict(self):
         return {
@@ -22,6 +23,7 @@ class Carton:
             'dimensions': self.dimensions,
             'top': self.top,
             'top_center': (*self.center[:2], self.top),
+            'clearance': self.clearance,
         }
 
 
@@ -112,8 +114,10 @@ def depth_masks(points, source_pallet, minimum_pixels=50):
     return masks
 
 
-def highest_cartons(cartons):
-    if not cartons:
-        return []
-    height = max(c.top for c in cartons)
-    return [c for c in cartons if c.top >= height - 0.025]
+def clearance(surface, anchor, scale, offset):
+    """Inscribed radius at the proposed centre, including crop edges and holes."""
+    x, y = anchor
+    padded = np.pad(surface.astype(np.uint8), 1)
+    distance = cv2.distanceTransform(padded, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+    # Subtract a pixel for the boundary and account for rounding to the anchor.
+    return max(0.0, (float(distance[y+1, x+1]) - 1) * scale - float(offset))

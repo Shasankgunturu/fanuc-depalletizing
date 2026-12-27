@@ -16,7 +16,7 @@ from sensor_msgs.msg import CameraInfo, Image
 from tf2_ros import Buffer, TransformListener
 
 from . import inference
-from .perception import depth_masks, depth_points, estimate_carton, highest_cartons, top_surface
+from .perception import clearance, depth_masks, depth_points, estimate_carton, top_surface
 
 
 class Camera(Node):
@@ -40,6 +40,7 @@ class Camera(Node):
         self.intrinsics = np.array(info.k).reshape(3, 3)
 
     def capture(self, timeout=45):
+        self.frame = None
         deadline = monotonic() + timeout
         while monotonic() < deadline:
             rclpy.spin_once(self, timeout_sec=0.1)
@@ -105,10 +106,10 @@ def inspect(image, depths, intrinsics, transform, scene, backend='depth', confid
             rows, cols = np.where(surface)
             distances = np.linalg.norm(points[surface, :2] - [x, y], axis=1)
             nearest = np.argmin(distances)
-            if distances[nearest] > 0.01:
-                raise ValueError('Top centre is not visible.')
-            cartons.append(carton)
             anchor = (int(cols[nearest]), int(rows[nearest]))
+            scale = float(transform[2, 3] - carton.top) / max(intrinsics[0, 0], intrinsics[1, 1])
+            carton.clearance = clearance(surface, anchor, float(scale), distances[nearest])
+            cartons.append(carton)
             contours, _ = cv2.findContours(surface.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
             cv2.drawContours(view, contours, -1, (0, 220, 0), 1)
             if sam:
@@ -119,7 +120,9 @@ def inspect(image, depths, intrinsics, transform, scene, backend='depth', confid
                 cv2.putText(view, name, anchor, cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 255), 1)
         except ValueError as error:
             rejected.append({'id': name, 'reason': str(error)})
-    candidates = highest_cartons(cartons)
+    # Keep obstructed cartons in the collision scene, but not in the pick list.
+    highest = max((c.top for c in cartons), default=0.0)
+    candidates = [c for c in cartons if c.top >= highest - 0.025 and c.clearance >= 0.050]
     decision = None
     if candidates:
         if backend == 'sam3_qwen':
@@ -127,6 +130,7 @@ def inspect(image, depths, intrinsics, transform, scene, backend='depth', confid
         elif remote:
             decision = remote.select(annotated, candidates)
         else:
-            decision = {'selected_id': candidates[0].name, 'reason': 'Highest valid top surface.'}
+            target = max(candidates, key=lambda c: c.top)
+            decision = {'selected_id': target.name, 'reason': 'Highest valid top surface.'}
     return annotated, {'backend': backend, 'cartons': [c.to_dict() for c in cartons],
                        'decision': decision, 'rejected': rejected}

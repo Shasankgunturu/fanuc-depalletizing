@@ -41,18 +41,24 @@ def segment(image, threshold):
 
 
 def select(image, candidates):
-    heights = {c.name: round(c.top * 100) for c in candidates}
-    prompt = ('Choose one numbered carton for vertical suction. Consider visible obstructions, '
-              'stacking and clearance. Eligible IDs and surface heights in cm: ' + json.dumps(heights)
-              + '. Return only JSON with selected_id (string) and reason (string).')
+    options = {c.name: {'height_mm': round(c.top * 1000), 'clearance_mm': round(c.clearance * 1000)}
+               for c in candidates}
+    prompt = ('Select one carton on the highest layer for vertical suction. Red numbers are IDs. '
+              'Compare the visible obstacles and open space around the eligible cartons. '
+              'Prefer an unobstructed approach and more clearance. Eligible IDs: ' + json.dumps(options)
+              + '. Give the selected ID and a short visual reason.')
+    schema = {'type': 'object', 'additionalProperties': False,
+              'properties': {'selected_id': {'type': 'string', 'enum': list(options)},
+                             'reason': {'type': 'string'}},
+              'required': ['selected_id', 'reason']}
     content = [{'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + png(image)}},
                {'type': 'text', 'text': prompt}]
     result = post('QWEN', '/v1/chat/completions', {
         'model': 'Qwen/Qwen3-VL-8B-Instruct-FP8', 'temperature': 0, 'max_tokens': 120,
         'messages': [{'role': 'user', 'content': content}],
-        'response_format': {'type': 'json_object'},
+        'response_format': {'type': 'json_schema', 'json_schema': {'name': 'pick', 'schema': schema}},
     })
     decision = json.loads(result['choices'][0]['message']['content'])
-    if decision['selected_id'] not in heights or not isinstance(decision['reason'], str):
+    if decision['selected_id'] not in options or not isinstance(decision['reason'], str):
         raise ValueError('Invalid VLM selection; no pick authorized.')
     return decision
