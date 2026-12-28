@@ -65,13 +65,13 @@ class Camera(Node):
         raise TimeoutError('No synchronized RGB-D, camera intrinsics, or camera transform received.')
 
 
-def inspect(image, depths, intrinsics, transform, scene, backend='depth', confidence=0.70):
+def inspect(image, depths, intrinsics, transform, scene, backend='depth', confidence=0.45):
     if image.shape[:2] != depths.shape:
         raise ValueError('RGB and depth must be registered at the same resolution.')
     points = depth_points(depths, intrinsics, transform)
     source = next(f for f in scene['fixtures'] if f['name'] == 'source_pallet')
     annotated = image.copy()
-    remote = None
+
     sam = backend in ('sam3', 'sam3_qwen')
     if sam:
         height, width = depths.shape
@@ -82,14 +82,11 @@ def inspect(image, depths, intrinsics, transform, scene, backend='depth', confid
         # Backproject before cropping so the calibrated principal point stays valid.
         points = points[crop]
         masks = inference.segment(image[crop], confidence)
-    elif backend == 'roboflow':
-        from .roboflow import RoboflowModels
-        remote = RoboflowModels()
-        masks = remote.segment(image)
+
     elif backend == 'depth':
         masks = depth_masks(points, source)
     else:
-        raise ValueError('backend must be depth, sam3, sam3_qwen or roboflow')
+        raise ValueError('backend must be depth, sam3 or sam3_qwen')
     cartons, rejected = [], []
     view = annotated[crop] if sam else annotated
     pallet_top = source['position'][2] + source['size'][2] / 2
@@ -128,8 +125,7 @@ def inspect(image, depths, intrinsics, transform, scene, backend='depth', confid
     if candidates:
         if backend == 'sam3_qwen':
             decision = inference.select(view, candidates)
-        elif remote:
-            decision = remote.select(annotated, candidates)
+
         else:
             target = max(candidates, key=lambda c: c.top)
             decision = {'selected_id': target.name, 'reason': 'Highest valid top surface.'}

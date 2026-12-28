@@ -19,7 +19,7 @@ model = Sam3Model.from_pretrained('facebook/sam3', revision=revision).to(device)
 
 class Frame(BaseModel):
     img: str
-    threshold: float = Field(default=0.70, ge=0, le=1)
+    threshold: float = Field(default=0.45, ge=0, le=1)
 
 
 @app.get('/health')

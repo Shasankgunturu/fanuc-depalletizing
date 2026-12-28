@@ -1,4 +1,3 @@
-from glob import glob
 from setuptools import find_packages, setup
 
 setup(
@@ -8,8 +7,6 @@ setup(
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/depalletize_control']),
         ('share/depalletize_control', ['package.xml']),
-        ('share/depalletize_control/config', glob('config/*.json')),
-        ('share/depalletize_control', ['requirements.txt']),
     ],
     install_requires=['setuptools'],
     entry_points={'console_scripts': [

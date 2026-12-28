@@ -72,7 +72,15 @@ class Motion:
         handle = self._wait(self.execute.send_goal_async(goal))
         if not handle.accepted:
             raise RuntimeError('Trajectory rejected')
-        result = self._wait(handle.get_result_async())
+        future = handle.get_result_async()
+        rclpy.spin_until_future_complete(self.node, future, timeout_sec=120)
+        if not future.done():
+            self._wait(handle.cancel_goal_async())
+            result = self._wait(future)
+            if result.status != GoalStatus.STATUS_CANCELED:
+                raise RuntimeError(f'Trajectory timed out; final status={result.status}')
+            raise RuntimeError('Trajectory timed out and was canceled')
+        result = future.result()
         code = result.result.error_code.val
         if result.status != GoalStatus.STATUS_SUCCEEDED or code != MoveItErrorCodes.SUCCESS:
             raise RuntimeError(f'Execution failed: status={result.status}, MoveIt={code}')
