@@ -43,6 +43,8 @@ Both runs used SAM 3 and Qwen3-VL. Each carton finished in a distinct slot. Plac
 | A | 5/5 | 2.81 mm | 3.52 mm |
 | B | 5/5 | 2.28 mm | 3.83 mm |
 
+[Edited demo](demo.mp4) · [Raw recordings](https://drive.google.com/drive/folders/1k5kiNc1qiq5RExSyBv1ngsJZUk8W422a?usp=sharing) · [Arrangement A](https://drive.google.com/file/d/1mjKI4O53RJeOermCUSwTFVsM2PQTcLbY/view?usp=sharing) · [Arrangement B](https://drive.google.com/file/d/109NSBk2UP7j6iV-0SrPn5cZJN8ZWeStl/view?usp=sharing)
+
 ## Scope
 
 The same controller cleared both layouts without a fixed pick order. The tested layouts use upright cartons in aligned stacks with visible top faces. The destination starts empty. The gripper holds the simulated load with a joint; the simulation does not measure vacuum pressure or seal quality.
