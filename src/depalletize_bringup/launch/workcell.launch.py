@@ -94,7 +94,8 @@ def generate_launch_description():
         DeclareLaunchArgument('arrangement', default_value='a'),
         DeclareLaunchArgument('gui', default_value='true'),
         DeclareLaunchArgument('rviz', default_value='true'),
-        DeclareLaunchArgument('include_cartons', default_value='true'),
+        DeclareLaunchArgument('include_cartons', default_value='false',
+                                      description='Load configured carton poses into MoveIt before inspection.'),
         DeclareLaunchArgument('scene_file', default_value=''),
         OpaqueFunction(function=start),
     ])

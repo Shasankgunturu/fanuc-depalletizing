@@ -51,13 +51,13 @@ def load_scene(args=None):
     default = str(Path(get_package_share_directory('depalletize_description')) / 'config/scene.yaml')
     path = node.declare_parameter('scene_file', default).value
     arrangement = node.declare_parameter('arrangement', 'a').value
-    include_cartons = node.declare_parameter('include_cartons', True).value
+    include_cartons = node.declare_parameter('include_cartons', False).value
     scene = read_scene(path, arrangement)
     objects = [collision_box(f['name'], f['size'], f['position']) for f in scene['fixtures']]
     if include_cartons:
         objects += [collision_box(c['name'], scene['carton']['dimensions'], c['position'], c['yaw'])
                     for c in scene['cartons']]
-        node.get_logger().info('Bootstrap scene uses configured carton poses; this is not perception.')
+        node.get_logger().info('Using configured carton poses in MoveIt.')
     try:
         Scene(node).update(objects, contact=('pedestal', 'floor', True))
         node.get_logger().info(f'Loaded {len(objects)} collision objects, arrangement {arrangement}.')
@@ -92,8 +92,8 @@ def transfer(args=None):
         log = node.get_logger().info
         px, py, pz = destination['position']
         width, depth, thickness = destination['size']
-        # Three columns, two rows; leave the farthest corner out of reach empty.
         pallet_top = source['position'][2] + source['size'][2]/2
+        # The far corner is outside the arm's reach.
         slots = [(0, -1), (-1, -1), (1, 1), (0, 1), (-1, 1)]
         for index, (column, row) in enumerate(slots[:count]):
             _, result = inspect(*node.capture(), scene, backend, confidence)

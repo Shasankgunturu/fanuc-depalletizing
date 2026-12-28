@@ -14,15 +14,17 @@ from shape_msgs.msg import SolidPrimitive
 import yaml
 
 
-def read_scene(path, arrangement='a'):
+def read_scene(path, arrangement=None):
     scene = yaml.safe_load(Path(path).read_text())
-    if arrangement not in scene['arrangements']:
-        raise ValueError(f'Unknown arrangement: {arrangement}')
     dimensions = scene['carton']['dimensions']
     if len(dimensions) != 3 or any(not isfinite(x) or x <= 0 for x in dimensions):
         raise ValueError('Carton dimensions must be three positive metres.')
     if not isfinite(scene['carton']['mass']) or scene['carton']['mass'] <= 0:
         raise ValueError('Carton mass must be positive.')
+    if arrangement is None:
+        return scene
+    if arrangement not in scene['arrangements']:
+        raise ValueError(f'Unknown arrangement: {arrangement}')
     cartons = scene['arrangements'][arrangement]
     if len(cartons) != 5 or len({box['name'] for box in cartons}) != 5:
         raise ValueError('Each arrangement needs five uniquely named cartons.')
