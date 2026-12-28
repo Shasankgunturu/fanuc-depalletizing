@@ -28,9 +28,33 @@ Wait for `Loaded 7 collision objects`. Gazebo starts with five cartons. MoveIt g
 
 Restart with `arrangement:=b` for the second layout. To change a layout, edit [scene.yaml](src/depalletize_description/config/scene.yaml) and rebuild. Use five unique names, centre coordinates in metres and yaw in radians. Keep cartons upright in aligned stacks.
 
-## Start the models
+## Run both models on Lightning
 
-Run each server in a separate Python environment. For SAM 3, install PyTorch and torchvision, request [model access](https://huggingface.co/facebook/sam3) and run:
+Request [SAM 3 access](https://huggingface.co/facebook/sam3). In a new terminal, set up the Lightning client once. Use a read-only Hugging Face token with model access when prompted for the teamspace secret. Skip secret creation if `HF_TOKEN` already exists.
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install lightning-sdk==2026.12.23
+.venv/bin/lightning login
+export LIGHTNING_TEAMSPACE=your-teamspace
+.venv/bin/lightning secret create --name HF_TOKEN --teamspace "$LIGHTNING_TEAMSPACE"
+```
+
+Start one billed L4 for both models. Startup can take several minutes. The script saves the teamspace, endpoint URLs and access token in `.env`. Keep this file private and retain it for restarts.
+
+```bash
+./inference.sh start
+./inference.sh status
+source .env
+source install/setup.bash
+ros2 run depalletize_control transfer --ros-args -p use_sim_time:=true -p count:=5
+```
+
+The camera sends the source crop to SAM 3 and the numbered crop with grasp data to Qwen. Depth stays local. Closing Gazebo does not stop the GPU. **Run `./inference.sh stop` when finished.**
+
+## Self-hosted alternative
+
+Run each server in a separate Python environment. For SAM 3, install PyTorch and torchvision, then run:
 
 ```bash
 python -m pip install transformers==5.3.0 fastapi uvicorn pillow
@@ -46,9 +70,7 @@ vllm serve Qwen/Qwen3-VL-8B-Instruct-FP8 --host 127.0.0.1 --port 8001 \
   --max-model-len 4096 --max-num-seqs 1 --gpu-memory-utilization 0.85 --enforce-eager
 ```
 
-## Run the transfer
-
-In another terminal, set the server addresses and start the transfer:
+For local servers, use these addresses instead of `source .env`:
 
 ```bash
 source install/setup.bash
@@ -57,9 +79,11 @@ export QWEN_URL=http://127.0.0.1:8001
 ros2 run depalletize_control transfer --ros-args -p use_sim_time:=true -p backend:=sam3_qwen -p count:=5
 ```
 
-For a remote server, use its HTTPS base URL without `/v1` or `/infer` and export the matching `QWEN_TOKEN` or `SAM3_TOKEN` for the authenticated proxy. Keep Hugging Face credentials on the SAM server. Only the source crop and selection data go to Qwen.
+For remote servers, use authenticated HTTPS base URLs without `/v1` or `/infer` and set `QWEN_TOKEN` and `SAM3_TOKEN` for the proxy.
 
-To see detections without moving the arm, run this before the transfer:
+## Inspect without moving
+
+With the model URLs set, run this before the transfer:
 
 ```bash
 ros2 run depalletize_control inspect_camera --ros-args -p use_sim_time:=true -p backend:=sam3_qwen -p output:=/tmp/cartons
