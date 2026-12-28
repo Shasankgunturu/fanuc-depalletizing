@@ -1,17 +1,16 @@
 # FANUC carton depalletizing
 
-ROS 2 Jazzy, Gazebo Harmonic and MoveIt 2 on Ubuntu 24.04. The CRX-10iA/L
-uses a fixed overhead RGB-D camera and a simulated 90 mm suction cup.
-[Technical report](REPORT.md) · [Demo](demo.mp4)
+A FANUC CRX-10iA/L moves five cartons between pallets in Gazebo. SAM 3 finds the cartons, Qwen3-VL chooses the next pick and MoveIt 2 plans the motion.
+
+[Demo](demo.mp4) · [Report](REPORT.md) · [PDF](REPORT.pdf)
 
 ## Build
 
-Install ROS 2 Jazzy, `python3-vcstool`, `python3-colcon-common-extensions`
-and `python3-rosdep`. Run from the repository root:
+Use Ubuntu 24.04 with ROS 2 Jazzy, Gazebo Harmonic, `python3-vcstool`, `python3-colcon-common-extensions` and `python3-rosdep`. Run from the repository root:
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-sudo rosdep init  # Only if rosdep is not already initialized
+sudo rosdep init  # Skip if already initialized
 rosdep update
 vcs import src < dependencies.repos
 rosdep install --from-paths src --ignore-src -r -y
@@ -19,38 +18,19 @@ colcon build
 source install/setup.bash
 ```
 
-## Run in Gazebo
+## Start Gazebo and RViz
 
 ```bash
-ros2 launch depalletize_bringup workcell.launch.py simulation:=gazebo arrangement:=a include_cartons:=false
+ros2 launch depalletize_bringup workcell.launch.py simulation:=gazebo arrangement:=a
 ```
 
-Use `arrangement:=b` for the second stack. Edit `src/depalletize_description/config/scene.yaml`
-for custom stacks; rebuild after editing. Each arrangement needs five uniquely
-named cartons with centre `[x, y, z]` in metres and `yaw` in radians. Keep the
-`a` key: inspection and transfer load it by default.
-`include_cartons:=false` leaves carton collision geometry to the camera. For
-headless use add `gui:=false rviz:=false`.
+Wait for `Loaded 7 collision objects`. Gazebo starts with five cartons. MoveIt gets their poses from the camera. `include_cartons:=true` loads their configured poses into MoveIt for preview instead. For headless use, add `gui:=false rviz:=false`.
 
-Wait for `Loaded 7 collision objects` before transferring. In a second terminal,
-inspect without moving, then run one transfer:
+Restart with `arrangement:=b` for the second layout. To change a layout, edit [scene.yaml](src/depalletize_description/config/scene.yaml) and rebuild. Use five unique names, centre coordinates in metres and yaw in radians. Keep cartons upright in aligned stacks.
 
-```bash
-source install/setup.bash
-ros2 run depalletize_control inspect_camera --ros-args -p use_sim_time:=true -p output:=/tmp/cartons
-ros2 run depalletize_control transfer --ros-args -p use_sim_time:=true -p backend:=depth -p count:=1
-```
+## Start the models
 
-`depth` is the offline baseline for separated upright cartons. Inspection saves
-RGB-D, an annotated image and pose JSON. Add `-p update_scene:=true` to preview
-observed boxes in MoveIt. Transfer updates the scene itself. Start each run
-with an empty destination. Use `-p count:=5` to request the full sequence.
-If planning, contact or release fails, stop and restart the simulation before a new run.
-
-## SAM 3 and Qwen
-
-On the inference host, use a separate Python environment with PyTorch and
-torchvision. Obtain [SAM 3 access](https://huggingface.co/facebook/sam3), then run:
+Run each server in a separate Python environment. For SAM 3, install PyTorch and torchvision, request [model access](https://huggingface.co/facebook/sam3) and run:
 
 ```bash
 python -m pip install transformers==5.3.0 fastapi uvicorn pillow
@@ -58,7 +38,7 @@ hf auth login
 python -m uvicorn sam3_server:app --app-dir src/depalletize_control --port 8000
 ```
 
-For Qwen, use a separate Python environment on the inference host:
+For Qwen, use a GPU host:
 
 ```bash
 python -m pip install vllm==0.11.2
@@ -66,30 +46,27 @@ vllm serve Qwen/Qwen3-VL-8B-Instruct-FP8 --host 127.0.0.1 --port 8001 \
   --max-model-len 4096 --max-num-seqs 1 --gpu-memory-utilization 0.85 --enforce-eager
 ```
 
-For local inference, set the base URLs in the ROS terminal (without `/v1`):
+## Run the transfer
+
+In another terminal, set the server addresses and start the transfer:
 
 ```bash
+source install/setup.bash
 export SAM3_URL=http://127.0.0.1:8000
 export QWEN_URL=http://127.0.0.1:8001
-```
-
-For remote inference use
-an authenticated HTTPS proxy and export `SAM3_TOKEN` and `QWEN_TOKEN` as endpoint
-bearer tokens. Do not send the Hugging Face token to the ROS client. The local
-SAM server has no authentication. Start services before inspection.
-
-Run the full sequence in a fresh simulation:
-
-```bash
 ros2 run depalletize_control transfer --ros-args -p use_sim_time:=true -p backend:=sam3_qwen -p count:=5
 ```
 
-`sam3_qwen` sends a numbered RGB crop and eligible heights and clearances to Qwen.
-Use `-p backend:=sam3` for segmentation and geometric selection without Qwen.
-Both backends also work with `inspect_camera`.
-`camera.source_crop` is `[left, top, width, height]` in pixels. Update it if the
-camera changes. Remote compute is billed separately; stop deployments after use.
+For a remote server, use its HTTPS base URL without `/v1` or `/infer` and export the matching `QWEN_TOKEN` or `SAM3_TOKEN` for the authenticated proxy. Keep Hugging Face credentials on the SAM server. Only the source crop and selection data go to Qwen.
 
-The arm is from [FANUC](https://github.com/FANUC-CORPORATION/fanuc_description).
-Contact-triggered suction adapts [Das2905/vacuum-sorting-cell](https://github.com/Das2905/vacuum-sorting-cell)
-(MIT notice in `libs/vacuum.py`). It models attachment, not vacuum pressure.
+To see detections without moving the arm, run this before the transfer:
+
+```bash
+ros2 run depalletize_control inspect_camera --ros-args -p use_sim_time:=true -p backend:=sam3_qwen -p output:=/tmp/cartons
+```
+
+Open `/tmp/cartons/detections.png` and `detections.json`. Add `-p update_scene:=true` to show the detected boxes in RViz.
+
+Both commands also accept `-p backend:=sam3` to pick the highest eligible SAM 3 detection or `-p backend:=depth` to find separated upright cartons by height without either model. Start each transfer with a fresh simulation.
+
+Robot model: [FANUC](https://github.com/FANUC-CORPORATION/fanuc_description). Suction adapts [vacuum-sorting-cell](https://github.com/Das2905/vacuum-sorting-cell) under the MIT license in [vacuum.py](src/depalletize_control/depalletize_control/libs/vacuum.py).

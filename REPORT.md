@@ -1,50 +1,48 @@
 # Camera-guided carton transfer
 
-The FANUC CRX-10iA/L transferred all five cartons in each of two Gazebo runs using SAM 3 and Qwen3-VL. Both runs started with an empty destination. The [video](demo.mp4) shows the overhead camera, the selection returned for each frame and the resulting motion. Motion plays at 4× the recorded camera rate; inference waits are omitted.
+A FANUC CRX-10iA/L moves five cartons from one pallet to another. A fixed RGB-D camera measures the cartons. SAM 3 finds them, Qwen3-VL chooses a pick and MoveIt 2 plans the motion.
 
 ## Workcell
 
-`depalletize_description` defines the arm, pedestal, suction cup, floor, four walls, two pallets and overhead RGB-D camera. `depalletize_bringup` starts Gazebo Harmonic, ROS 2 Jazzy controllers, the camera bridge and MoveIt 2. `depalletize_control` reads the camera, selects a carton, updates the planning scene and executes the transfer.
+The ROS 2 Jazzy project has three packages. `depalletize_description` defines the robot, pedestal, vacuum cup, camera, floor, four walls and two pallets. `depalletize_bringup` starts Gazebo Harmonic, the controllers and MoveIt. `depalletize_control` handles perception, planning and suction.
 
-Each carton measures 200 × 300 × 400 mm and weighs 5 kg. Arrangement A has one two-high stack and three single cartons. B rotates the cartons by 90° and has two two-high stacks and one single carton. The launch file reads their initial positions and yaw angles from `scene.yaml` to build the simulation. With `include_cartons:=false`, MoveIt starts with only the floor, walls and pallets as world objects. The pedestal is part of the robot model. The picker uses known dimensions and pallet locations, not configured carton poses.
+Each carton measures 200 × 300 × 400 mm and weighs 5 kg. Layout A has one two-high stack and three single cartons. Layout B has two two-high stacks and one single carton, all rotated 90°. The configured poses set up Gazebo. The controller measures poses from the camera before each pick.
 
-## From pixels to a grasp
+![Detected tops in layouts A and B](images/detections.png)
 
-The controller captures registered RGB and depth frames with the arm clear of the pallet. It projects depth through the camera intrinsics and transforms the points into the world frame before cropping. SAM 3 receives the source RGB crop and the prompt `carton box`. No tape or markers are required.
+*Layout A (left) and B (right). Green outlines mark exposed tops. The red numbers identify cartons in this frame only.*
 
-For each mask, the controller fits a horizontal surface using depth samples and a 5 mm inlier tolerance. It fits a rotated rectangle to the largest connected surface, compares its sides with the known carton faces and estimates yaw and centre. The size error must be within 35 mm and coverage at least 78%. It discards centres outside the pallet and duplicates within 120 mm. These checks reject extra masks such as narrow side strips.
+## Detection and selection
 
-The grasp is vertical at the top-face centre. A distance transform measures the radius available inside the observed surface, accounting for pixel rounding. The 45 mm cup radius plus 5 mm margin must fit. Only faces within 25 mm of the highest observed top are offered to the model. Other detected cartons remain obstacles.
+SAM 3 uses the prompt “carton box” and a confidence threshold of 0.45. The controller converts depth pixels to world coordinates, finds a horizontal surface in each mask and fits a rectangle to estimate centre and yaw. It rejects duplicate detections and faces that do not match the carton dimensions or show less than 78% coverage.
 
-## Pick selection
+The 90 mm cup needs a clear radius of 50 mm, including a 5 mm margin. Only cartons within 25 mm of the highest top qualify. Qwen3-VL-8B-Instruct receives the numbered image, heights and clearances. It returns an eligible ID and a reason. The controller uses the measured centre as the grasp point.
 
-`Qwen/Qwen3-VL-8B-Instruct-FP8` receives the numbered crop and each eligible ID's height and clearance in millimetres. Its response is constrained to an eligible ID and a short reason. IDs apply to one frame only. Qwen ranks choices; it does not supply coordinates or control the arm.
+In A, only carton 3 qualified for the first pick. In B, cartons 2 and 3 were both 940 mm above the floor. Qwen chose carton 3 with 95 mm clearance over carton 2 with 94 mm.
 
-In early tests without the height restriction, the model chose a lower carton in four of five stacked scenes. The geometric check now enforces the layer order. In A, only ID 3 qualified on the first frame. In B, two cartons qualified at 940 mm. Qwen chose ID 3 with 95 mm clearance over ID 2 with 94 mm. MoveIt still checks the path independently.
+## Picking and placement
 
-SAM 3 ran locally through Transformers 5.3.0. Qwen ran through vLLM on a Lightning L4. A 0.70 confidence cutoff missed an isolated carton that scored 0.637. The final runs used a fixed 0.45 cutoff with the same geometry checks.
+The controller checks that the observed stack heights account for the remaining cartons. MoveIt represents visible cartons as boxes and treats the space below raised cartons as occupied. The floor, walls, pedestal, pallets and placed cartons remain in the collision model.
 
-## Motion and suction
+MoveIt plans an approach above the target. The arm descends vertically. Contact with one carton activates a detachable joint in Gazebo, and MoveIt attaches the corresponding box to the gripper. The controller checks Cartesian paths in 5 mm steps and rejects partial paths.
 
-Before each pick, the controller checks that the observed column heights account for the remaining cartons. MoveIt receives oriented boxes for visible cartons and occupied space beneath raised boxes. This represents support below a stack without claiming to know the hidden poses. Previously placed boxes stay in the scene.
+![Picking, carrying and final placement in layout B](images/transfer.jpg)
 
-MoveIt computes an elbow-up approach and plans to it with OMPL. The controller then requests collision-checked Cartesian segments at 5 mm spacing. It permits contact only between the cup and target for the pick and restores that collision rule afterwards. Gazebo cup contact identifies the physical carton. A detachable joint holds it, and MoveIt attaches the corresponding collision box to the gripper.
+*Layout B, left to right: cup contact, a carton in transit and the destination after five transfers.*
 
-An earlier diagonal carry in B returned only 12% of the requested path. The controller rejected it. When a neighboring stack reaches the payload's travel height, the arm now moves straight toward the aisle before rotating. It carries the carton upright, aligns its short edge with the destination X axis and releases 5 mm above the pallet. The five slots omit the far corner because of arm reach. After retreat, the controller records the placed box, returns home and takes another image before the next pick.
+Turning beside another stack can swing the carton into its neighbour. If the lifted carton does not clear the stack, the arm moves towards the aisle before turning. It aligns the short edge with the destination X axis and releases 5 mm above the pallet.
+
+The destination uses five slots in a three-column, two-row grid. The far corner is outside the arm’s reach. The arm retreats and returns home before the next camera capture.
 
 ## Results
 
-Each row is one completed five-carton run. The depth baseline uses connected depth regions and geometric selection without either model. During the runs, an external recorder checked MoveIt's attached and world objects after attachment and release. After each run, Gazebo carton centres were matched to the nearest planned slot centre. All five matches were distinct in every run. The errors below are 3D placement distances, not detection errors.
+Both runs used SAM 3 and Qwen3-VL. Each carton finished in a distinct slot. Placement error is the distance from the final carton centre in Gazebo to its planned slot centre.
 
-| Selection | Layout | Placed | Mean error | Max error |
-| --- | --- | ---: | ---: | ---: |
-| SAM 3 + Qwen | A | 5/5 | 2.81 mm | 3.52 mm |
-| SAM 3 + Qwen | B | 5/5 | 2.28 mm | 3.83 mm |
-| Depth | A | 5/5 | 2.88 mm | 3.46 mm |
-| Depth | B | 5/5 | 2.29 mm | 3.83 mm |
+| Layout | Placed | Mean error | Maximum error |
+| --- | ---: | ---: | ---: |
+| A | 5/5 | 2.81 mm | 3.52 mm |
+| B | 5/5 | 2.28 mm | 3.83 mm |
 
-These runs demonstrate the full loop on two layouts. They do not establish a success rate or an accuracy advantage for Qwen. The main benefit of separating selection from motion is that the model can choose between exposed cartons while geometry and planning determine whether the choice can be executed.
+## Scope
 
-## Limits
-
-The tested layouts use upright cartons in aligned columns, with visible top faces and enough space for a vertical approach. The source crop and destination grid are specific to this workcell. The controller stops on incomplete stack observations, rejected paths or failed suction. It does not rearrange obstructed stacks. The camera is simulated, and the joint holds a 5 kg simulated load without modeling seal leakage, cardboard deformation or vacuum pressure. Physical handling would require separate gripper and load testing.
+The same controller cleared both layouts without a fixed pick order. The tested layouts use upright cartons in aligned stacks with visible top faces. The destination starts empty. The gripper holds the simulated load with a joint; the simulation does not measure vacuum pressure or seal quality.
