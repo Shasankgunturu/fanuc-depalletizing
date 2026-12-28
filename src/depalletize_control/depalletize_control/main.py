@@ -1,4 +1,5 @@
 import json
+from math import pi, remainder
 from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
@@ -79,35 +80,57 @@ def transfer(args=None):
         suction = node.create_client(SetBool, '/suction/set')
         if not node.get_parameter('use_sim_time').value or not suction.wait_for_service(timeout_sec=10):
             raise RuntimeError('Transfer requires Gazebo and simulated suction')
-        _, result = inspect(*node.capture(), scene, backend)
-        if not result['decision']:
-            raise RuntimeError('No accessible carton')
-        target = next(c for c in result['cartons'] if c['name'] == result['decision']['selected_id'])
-        world.observe(result['cartons'], source)
-        name = 'box_' + target['name']
-        x, y, top = target['top_center']
-        height = target['dimensions'][2]
-        dx, dy, dz = destination['position']
-        release = dz + destination['size'][2]/2 + height + 0.005
+        count = node.declare_parameter('count', 1).value
+        if not 1 <= count <= 5:
+            raise ValueError('Choose between one and five cartons')
+        if any(c.id.startswith('placed_') for c in world.current().world.collision_objects):
+            raise RuntimeError('Start with an empty destination pallet')
         log = node.get_logger().info
-        log(f'Approach {name} at {x:.3f}, {y:.3f}, {top:.3f}')
-        arm.move(x, y, top + 0.12, 0.0)
-        world.update(contact=('vacuum_gripper', name, True))
-        arm.vertical(x, y, top - 0.001, 0.0)
-        arm.vacuum(suction, True)
-        payload = AttachedCollisionObject(link_name='vacuum_gripper', touch_links=['vacuum_gripper'],
-                                          object=CollisionObject(id=name, operation=CollisionObject.ADD))
-        world.update(payload=payload)
-        log('Lift and transfer')
-        arm.vertical(x, y, top + 0.12, 0.0)
-        arm.move(dx, dy, release + 0.15, 0.0)
-        arm.vertical(dx, dy, release, 0.0)
-        arm.vacuum(suction, False)
-        payload.object.operation = CollisionObject.REMOVE
-        world.update(payload=payload)
-        arm.vertical(dx, dy, release + 0.15, 0.0)
-        world.update(contact=('vacuum_gripper', name, False))
-        log('Released and retreated')
+        px, py, pz = destination['position']
+        width, depth, thickness = destination['size']
+        # Three columns, two rows; leave the farthest corner out of reach empty.
+        slots = [(0, -1), (-1, -1), (1, 1), (0, 1), (-1, 1)]
+        for index, (column, row) in enumerate(slots[:count]):
+            _, result = inspect(*node.capture(), scene, backend)
+            if not result['decision']:
+                raise RuntimeError('No accessible carton')
+            log(f'Pick {index + 1}: {result["decision"]}')
+            target = next(c for c in result['cartons'] if c['name'] == result['decision']['selected_id'])
+            short, long, height = target['dimensions']
+            if short + 0.02 > width/3 or long + 0.02 > depth/2:
+                raise RuntimeError('Carton does not fit the destination grid')
+            world.observe(result['cartons'], source)
+            name = 'box_' + target['name']
+            x, y, top = target['top_center']
+            dx = px + column * width/3
+            dy = py + row * depth/4
+            base = pz + thickness/2
+            release = base + height + 0.005
+            turn = remainder(-target['yaw'], pi)
+            log(f'Approach {name} at {x:.3f}, {y:.3f}, {top:.3f}')
+            arm.move(x, y, top + 0.12, 0.0)
+            world.update(contact=('vacuum_gripper', name, True))
+            arm.line(x, y, top - 0.001, 0.0)
+            arm.vacuum(suction, True)
+            payload = AttachedCollisionObject(link_name='vacuum_gripper', touch_links=['vacuum_gripper'],
+                                              object=CollisionObject(id=name, operation=CollisionObject.ADD))
+            world.update(payload=payload)
+            log('Lift and transfer')
+            carry = max(top + 0.12, base + 2*height + 0.08)
+            arm.line(x, y, carry, 0.0)
+            arm.line(dx, dy, carry, turn)
+            arm.line(dx, dy, release, turn)
+            arm.vacuum(suction, False)
+            payload.object.operation = CollisionObject.REMOVE
+            world.update(payload=payload)
+            arm.line(dx, dy, release + 0.15, turn)
+            placed = collision_box(f'placed_{index + 1}', (short, long, height),
+                                   (dx, dy, base + height/2))
+            world.update([CollisionObject(id=name, operation=CollisionObject.REMOVE), placed],
+                         contact=('vacuum_gripper', name, False))
+            log(f'Released carton {index + 1} and retreated')
+            if index + 1 < count:
+                arm.home()
     finally:
         node.destroy_node()
         rclpy.shutdown()

@@ -41,6 +41,7 @@ class Camera(Node):
 
     def capture(self, timeout=45):
         self.frame = None
+        started = self.get_clock().now()
         deadline = monotonic() + timeout
         while monotonic() < deadline:
             rclpy.spin_once(self, timeout_sec=0.1)
@@ -48,7 +49,7 @@ class Camera(Node):
                 continue
             rgb, depth = self.frame
             stamp = Time.from_msg(depth.header.stamp)
-            if not self.buffer.can_transform('world', depth.header.frame_id, stamp):
+            if stamp < started or not self.buffer.can_transform('world', depth.header.frame_id, stamp):
                 continue
             tf = self.buffer.lookup_transform('world', depth.header.frame_id, stamp, timeout=Duration(seconds=1))
             q, t = tf.transform.rotation, tf.transform.translation
