@@ -8,6 +8,8 @@ response_adapters:
   - default_planning_response_adapters/AddTimeOptimalParameterization
   - default_planning_response_adapters/ValidateSolution
   - default_planning_response_adapters/DisplayMotionPath
+totg:
+  path_tolerance: 0.005
 planner_configs:
   RRTConnect:
     type: geometric::RRTConnect
@@ -15,4 +17,4 @@ planner_configs:
 manipulator:
   default_planner_config: RRTConnect
   planner_configs: [RRTConnect]
-  longest_valid_segment_fraction: 0.005
+  longest_valid_segment_fraction: 0.001

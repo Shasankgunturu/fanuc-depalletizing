@@ -15,6 +15,7 @@ setup(
     entry_points={'console_scripts': [
         'vacuum = depalletize_control.libs.vacuum:main',
         'load_scene = depalletize_control.main:load_scene',
+        'transfer = depalletize_control.main:transfer',
         'inspect_camera = depalletize_control.main:main',
     ]},
 )

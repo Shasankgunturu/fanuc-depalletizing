@@ -3,14 +3,15 @@ from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
 import cv2
-from moveit_msgs.msg import PlanningScene
-from moveit_msgs.srv import ApplyPlanningScene
+from moveit_msgs.msg import AttachedCollisionObject, CollisionObject
+from std_srvs.srv import SetBool
 import numpy as np
 import rclpy
 from rclpy.node import Node
 
 from .libs.camera import Camera, inspect
-from .libs.scene import collision_box, read_scene
+from .libs.motion import Motion
+from .libs.scene import Scene, collision_box, read_scene
 
 
 def main(args=None):
@@ -21,11 +22,15 @@ def main(args=None):
     backend = node.declare_parameter('backend', 'depth').value
     confidence = node.declare_parameter('confidence', 0.70).value
     output = node.declare_parameter('output', '').value
+    update_scene = node.declare_parameter('update_scene', False).value
     try:
         scene = read_scene(path)
         image, depths, intrinsics, transform = node.capture()
         annotated, result = inspect(image, depths, intrinsics, transform, scene, backend, confidence)
         node.get_logger().info(f'{len(result["cartons"])} carton poses; decision={result["decision"]}')
+        if update_scene and result['cartons']:
+            source = next(f for f in scene['fixtures'] if f['name'] == 'source_pallet')
+            Scene(node).observe(result['cartons'], source)
         if output:
             folder = Path(output)
             folder.mkdir(parents=True, exist_ok=True)
@@ -52,17 +57,57 @@ def load_scene(args=None):
         objects += [collision_box(c['name'], scene['carton']['dimensions'], c['position'], c['yaw'])
                     for c in scene['cartons']]
         node.get_logger().info('Bootstrap scene uses configured carton poses; this is not perception.')
-    client = node.create_client(ApplyPlanningScene, '/apply_planning_scene')
     try:
-        if not client.wait_for_service(timeout_sec=60):
-            raise RuntimeError('MoveIt planning scene service did not start.')
-        request = ApplyPlanningScene.Request(scene=PlanningScene(is_diff=True))
-        request.scene.world.collision_objects = objects
-        future = client.call_async(request)
-        rclpy.spin_until_future_complete(node, future, timeout_sec=15)
-        if not future.done() or future.result() is None or not future.result().success:
-            raise RuntimeError('MoveIt did not accept the workcell scene.')
+        Scene(node).update(objects, contact=('pedestal', 'floor', True))
         node.get_logger().info(f'Loaded {len(objects)} collision objects, arrangement {arrangement}.')
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+def transfer(args=None):
+    rclpy.init(args=args)
+    node = Camera()
+    try:
+        default = str(Path(get_package_share_directory('depalletize_description')) / 'config/scene.yaml')
+        scene = read_scene(node.declare_parameter('scene_file', default).value)
+        backend = node.declare_parameter('backend', 'sam3_qwen').value
+        fixtures = {item['name']: item for item in scene['fixtures']}
+        source, destination = fixtures['source_pallet'], fixtures['destination_pallet']
+        world = Scene(node)
+        arm = Motion(node)
+        suction = node.create_client(SetBool, '/suction/set')
+        if not node.get_parameter('use_sim_time').value or not suction.wait_for_service(timeout_sec=10):
+            raise RuntimeError('Transfer requires Gazebo and simulated suction')
+        _, result = inspect(*node.capture(), scene, backend)
+        if not result['decision']:
+            raise RuntimeError('No accessible carton')
+        target = next(c for c in result['cartons'] if c['name'] == result['decision']['selected_id'])
+        world.observe(result['cartons'], source)
+        name = 'box_' + target['name']
+        x, y, top = target['top_center']
+        height = target['dimensions'][2]
+        dx, dy, dz = destination['position']
+        release = dz + destination['size'][2]/2 + height + 0.005
+        log = node.get_logger().info
+        log(f'Approach {name} at {x:.3f}, {y:.3f}, {top:.3f}')
+        arm.move(x, y, top + 0.12, 0.0)
+        world.update(contact=('vacuum_gripper', name, True))
+        arm.vertical(x, y, top - 0.001, 0.0)
+        arm.vacuum(suction, True)
+        payload = AttachedCollisionObject(link_name='vacuum_gripper', touch_links=['vacuum_gripper'],
+                                          object=CollisionObject(id=name, operation=CollisionObject.ADD))
+        world.update(payload=payload)
+        log('Lift and transfer')
+        arm.vertical(x, y, top + 0.12, 0.0)
+        arm.move(dx, dy, release + 0.15, 0.0)
+        arm.vertical(dx, dy, release, 0.0)
+        arm.vacuum(suction, False)
+        payload.object.operation = CollisionObject.REMOVE
+        world.update(payload=payload)
+        arm.vertical(dx, dy, release + 0.15, 0.0)
+        world.update(contact=('vacuum_gripper', name, False))
+        log('Released and retreated')
     finally:
         node.destroy_node()
         rclpy.shutdown()
