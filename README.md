@@ -2,11 +2,11 @@
 
 A FANUC CRX-10iA/L moves five cartons between pallets in Gazebo. SAM 3 finds the cartons, Qwen3-VL chooses the next pick and MoveIt 2 plans the motion.
 
-[Technical report](REPORT.md) · [PDF](REPORT.pdf)
+[Technical report](REPORT.md) · [PDF](Shasank_Gunturu_Technical_Report.pdf)
 
 ## Videos
 
-The [edited demo](demo.mp4) shows carton detection, Qwen’s picks and the robot’s motion in both layouts. The [Google Drive folder](https://drive.google.com/drive/folders/1k5kiNc1qiq5RExSyBv1ngsJZUk8W422a?usp=sharing) contains the two unedited Gazebo recordings. Each shows all five transfers from start to finish.
+The [edited demo](https://drive.google.com/file/d/1jnV1lLp9yMYZAmBWdMpQ4GrHarsiymRR/view?usp=sharing) shows carton detection, Qwen’s picks and the robot’s motion in both layouts. The [Google Drive folder](https://drive.google.com/drive/folders/1k5kiNc1qiq5RExSyBv1ngsJZUk8W422a?usp=sharing) contains the two unedited Gazebo recordings. Each shows all five transfers from start to finish.
 
 - [Arrangement A](https://drive.google.com/file/d/1mjKI4O53RJeOermCUSwTFVsM2PQTcLbY/view?usp=sharing) — one stack of two cartons and three single cartons.
 - [Arrangement B](https://drive.google.com/file/d/109NSBk2UP7j6iV-0SrPn5cZJN8ZWeStl/view?usp=sharing) — two stacks of two and one single carton, all rotated 90°.
