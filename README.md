@@ -1,171 +1,95 @@
 # FANUC carton depalletizing
 
-Native ROS 2 Jazzy + Gazebo Harmonic workspace for a FANUC CRX-10iA/L.
-The workcell supports camera inspection and simulated contact-triggered suction.
-Autonomous motion and MoveIt payload updates are not implemented.
+ROS 2 Jazzy, Gazebo Harmonic and MoveIt 2 on Ubuntu 24.04. The CRX-10iA/L
+uses a fixed overhead RGB-D camera and a simulated 90 mm suction cup.
+[Technical report](REPORT.md) · [Demo](demo.mp4)
 
-## Structure
+## Build
 
-```text
-src/
-├── depalletize_bringup/       launch/workcell.launch.py
-├── depalletize_description/   urdf, models, worlds, config, rviz
-├── depalletize_control/
-│   ├── depalletize_control/
-│   │   ├── main.py
-│   │   └── libs/
-│   │       ├── scene.py
-│   │       ├── camera.py
-│   │       ├── perception.py
-│   │       ├── inference.py
-│   │       ├── roboflow.py
-│   │       └── vacuum.py
-│   ├── sam3_server.py         optional inference service (not a ROS node)
-│   ├── config/
-│   ├── resource/
-│   ├── package.xml
-│   ├── setup.py
-│   └── setup.cfg
-└── fanuc_description/        upstream robot dependency
-```
-
-There are three project packages and one upstream FANUC package. `main.py`
-contains two entry points: camera inspection and scene loading. `libs/scene.py`
-reads YAML and assembles the world, `camera.py` receives RGB-D, `perception.py`
-fits carton faces, and `inference.py` calls SAM 3 and optionally Qwen.
-`roboflow.py` is an untested alternative. The structure follows `main.py` + `libs/`, as in the
-user's `ur5e_pose_commander` project.
-
-`resource/depalletize_control` is the required empty ROS package-index marker.
-It is package metadata, together with `setup.py`, `setup.cfg`, `package.xml`
-and the empty `__init__.py` files.
-
-## Robot and scene
-
-`depalletize_description/urdf/workcell.urdf.xacro` assembles the official FANUC
-arm, pedestal, vacuum tool with a contact sensor, TCP frame and ros2_control interfaces.
-The [official FANUC description](https://github.com/FANUC-CORPORATION/fanuc_description)
-supplies the arm's meshes, joints, limits and inertias. Keep that dependency
-and its original license notices.
-
-`depalletize_description/config/scene.yaml` defines five 200 × 300 × 400 mm,
-5 kg cartons, arrangements A and B, two pallets, walls and an overhead RGB-D
-camera. `models/` and `worlds/` contain SDF templates; launch assembles the world
-into a temporary directory. The camera is an added generic Gazebo RGB-D sensor,
-not a sensor built into the FANUC model. Its depth is simulated, not ML-estimated.
-
-MoveIt configuration remains in `config/moveit/` for the existing RViz setup.
-Standard ROS controllers remain configured. There are no application motion
-clients, pick-and-place sequences or demo/test executables.
-
-## Build and run
-
-The native ROS/Gazebo dependencies are already installed on this laptop. On a
-fresh machine, fetch the pinned robot with `vcs import src < dependencies.repos`
-and resolve dependencies with
-`rosdep install --from-paths src --ignore-src --rosdistro jazzy -y`.
-
-Build from the workspace root:
+Install ROS 2 Jazzy, `python3-vcstool`, `python3-colcon-common-extensions`
+and `python3-rosdep`. Run from the repository root:
 
 ```bash
 source /opt/ros/jazzy/setup.bash
+sudo rosdep init  # Only if rosdep is not already initialized
+rosdep update
+vcs import src < dependencies.repos
+rosdep install --from-paths src --ignore-src -r -y
 colcon build
+source install/setup.bash
 ```
 
-In another terminal:
+## Run in Gazebo
+
+```bash
+ros2 launch depalletize_bringup workcell.launch.py simulation:=gazebo arrangement:=a include_cartons:=false
+```
+
+Use `arrangement:=b` for the second stack. Edit `src/depalletize_description/config/scene.yaml`
+for custom stacks; rebuild after editing. Each arrangement needs five uniquely
+named cartons with centre `[x, y, z]` in metres and `yaw` in radians. Keep the
+`a` key: inspection and transfer load it by default.
+`include_cartons:=false` leaves carton collision geometry to the camera. For
+headless use add `gui:=false rviz:=false`.
+
+Wait for `Loaded 7 collision objects` before transferring. In a second terminal,
+inspect without moving, then run one transfer:
 
 ```bash
 source install/setup.bash
-export ROS_DOMAIN_ID=42
-ros2 launch depalletize_bringup workcell.launch.py simulation:=gazebo
+ros2 run depalletize_control inspect_camera --ros-args -p use_sim_time:=true -p output:=/tmp/cartons
+ros2 run depalletize_control transfer --ros-args -p use_sim_time:=true -p backend:=depth -p count:=1
 ```
 
-RViz includes RGB and depth image panels. Use `arrangement:=b` for the second
-scene, `gui:=false` to hide Gazebo, or `rviz:=false` to hide RViz. The default
-`simulation:=mock` has no camera stream. Stop a launch fully before starting
-another in the same ROS domain. Use the same domain in all cooperating terminals.
+`depth` is the offline baseline for separated upright cartons. Inspection saves
+RGB-D, an annotated image and pose JSON. Add `-p update_scene:=true` to preview
+observed boxes in MoveIt. Transfer updates the scene itself. Start each run
+with an empty destination. Use `-p count:=5` to request the full sequence.
+If planning, contact or release fails, stop and restart the simulation before a new run.
 
-## Vacuum (Gazebo only)
+## SAM 3 and Qwen
 
-With the workcell running, source `install/setup.bash` and use the same ROS domain.
-Move the cup onto a carton first (for example via RViz). Hold the arm still until
-`/suction/set` responds. A failed grasp is not a command to keep trying automatically.
-
-```bash
-ros2 service call /suction/set std_srvs/srv/SetBool '{data: true}'
-# After supporting the carton at its destination:
-ros2 service call /suction/set std_srvs/srv/SetBool '{data: false}'
-```
-
-`libs/vacuum.py` accepts recent `/suction/contact` feedback from exactly one
-configured carton. It loads Gazebo Harmonic's `DetachableJoint` on first grip,
-reuses it on later grips and checks the simulated joint before reporting success.
-If confirmation fails, stop and request release; restart the simulation if release
-cannot be confirmed. Restart the whole workcell rather than the vacuum node alone.
-The joint models an ideal grip, not seal quality, slip or a real 5 kg load rating.
-MoveIt does not yet account for a carried box; this service alone is not a safe transfer planner.
-
-Adapted from [Sourav Das's vacuum sorting cell](https://github.com/Das2905/vacuum-sorting-cell)
-(`task/suction_node.py` and `task/gzcli.py`, MIT notice in `libs/vacuum.py`).
-Uses the Jazzy Gazebo vendor Python bindings, not a custom C++ plugin.
-
-## Camera inspection
-
-With Gazebo running, use another terminal:
+On the inference host, use a separate Python environment with PyTorch and
+torchvision. Obtain [SAM 3 access](https://huggingface.co/facebook/sam3), then run:
 
 ```bash
-source install/setup.bash
-export ROS_DOMAIN_ID=42
-ros2 run depalletize_control inspect_camera --ros-args -p use_sim_time:=true
-```
-
-Add `-p output:=/tmp/cartons` to save RGB, annotation, depth/calibration and
-pose JSON. There is no default output/artifacts directory in the repository.
-The launch runs `load_scene` to populate MoveIt's collision scene. Configured
-carton poses are bootstrap data, not perception; `include_cartons:=false`
-disables those carton collision objects.
-
-The default `depth` backend runs offline on separated upright cartons. Gazebo
-uses tape-free cardboard textures in `models/carton/`; these change only the visuals.
-
-### Optional SAM 3 inspection
-
-Use a **separate** Python environment on the inference machine (not the ROS
-interpreter). Obtain [SAM 3 access](https://huggingface.co/facebook/sam3) and
-install PyTorch and torchvision for your CPU or GPU. From the workspace root:
-
-```bash
-python -m pip install 'transformers==5.3.0' fastapi uvicorn pillow
+python -m pip install transformers==5.3.0 fastapi uvicorn pillow
 hf auth login
 python -m uvicorn sam3_server:app --app-dir src/depalletize_control --port 8000
 ```
 
-The first run downloads the pinned weights (~3.44 GB). The server listens on
-loopback by default; it has no built-in authentication. For remote deployments
-put it behind authenticated HTTPS, supply `HF_TOKEN` only on the inference host
-instead of interactive login, and allow startup time before inspection.
+For Qwen, use a separate Python environment on the inference host:
 
-In the sourced ROS terminal with Gazebo running:
+```bash
+python -m pip install vllm==0.11.2
+vllm serve Qwen/Qwen3-VL-8B-Instruct-FP8 --host 127.0.0.1 --port 8001 \
+  --max-model-len 4096 --max-num-seqs 1 --gpu-memory-utilization 0.85 --enforce-eager
+```
+
+For local inference, set the base URLs in the ROS terminal (without `/v1`):
 
 ```bash
 export SAM3_URL=http://127.0.0.1:8000
-ros2 run depalletize_control inspect_camera --ros-args -p use_sim_time:=true \
-  -p backend:=sam3 -p confidence:=0.70 -p output:=/tmp/cartons
+export QWEN_URL=http://127.0.0.1:8001
 ```
 
-For HTTPS set `SAM3_URL` to the base URL and `SAM3_TOKEN` to the endpoint
-bearer token (not your Hugging Face token). `sam3` uses the first candidate in
-the highest 25 mm band. To ask Qwen to select within that band instead, set
-`QWEN_URL` to a separate OpenAI-compatible server base URL serving
-`Qwen/Qwen3-VL-8B-Instruct-FP8`, set `QWEN_TOKEN` for HTTPS, and use
-`-p backend:=sam3_qwen`. See `.env.example`; values must be exported, not
-committed. No deployment starts automatically. Remote calls send only the
-source RGB crop to SAM 3, and the annotated crop and eligible heights to Qwen.
-Adjust `camera.source_crop` in `scene.yaml` when changing camera placement or
-resolution. Pass the same `scene_file` to inspection and launch for custom scenes.
+For remote inference use
+an authenticated HTTPS proxy and export `SAM3_TOKEN` and `QWEN_TOKEN` as endpoint
+bearer tokens. Do not send the Hugging Face token to the ROS client. The local
+SAM server has no authentication. Start services before inspection.
 
-`detections.json` reports world coordinates in metres, `top_center`, dimensions
-(short horizontal edge, long edge, height), and short-edge yaw modulo π in radians.
-SAM 3 supports any horizontal carton face, not arbitrary tilt. A decision is an
-inspection suggestion, not a collision or suction-clearance check. No candidates
-means no decision, not proof that the pallet is empty.
+Run the full sequence in a fresh simulation:
+
+```bash
+ros2 run depalletize_control transfer --ros-args -p use_sim_time:=true -p backend:=sam3_qwen -p count:=5
+```
+
+`sam3_qwen` sends a numbered RGB crop and eligible heights and clearances to Qwen.
+Use `-p backend:=sam3` for segmentation and geometric selection without Qwen.
+Both backends also work with `inspect_camera`.
+`camera.source_crop` is `[left, top, width, height]` in pixels. Update it if the
+camera changes. Remote compute is billed separately; stop deployments after use.
+
+The arm is from [FANUC](https://github.com/FANUC-CORPORATION/fanuc_description).
+Contact-triggered suction adapts [Das2905/vacuum-sorting-cell](https://github.com/Das2905/vacuum-sorting-cell)
+(MIT notice in `libs/vacuum.py`). It models attachment, not vacuum pressure.
